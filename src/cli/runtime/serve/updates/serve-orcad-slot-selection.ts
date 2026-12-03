@@ -150,6 +150,8 @@ async function recoverInterruptedActivation(
   const recovery = await recoverInterruptedOrcadActivation({
     ...supervisedOrcadSlotOptions(options),
     skipIncumbentLaunch: true,
+    // Only an uncommitted cutover is ever undone, and its candidate served no client.
+    acceptChangedState: true,
     stopForegroundCandidate: (candidate) =>
       stopRecordedOrcadCandidate(candidate, SERVE_CHILD_KILL_AFTER_MS),
     fallbackIncumbent: async () => ({

@@ -58,7 +58,9 @@ process.on('message', (m) => {
   if (m.txn !== txn) return;
   if (m.kind === 'arm') {
     fs.writeFileSync(lock, JSON.stringify({ pid: process.pid }));
-    if (mode === 'changes-state') fs.writeFileSync(join(root, 'orca-data.json'), '{"state":"candidate"}\\n');
+    if (mode === 'changes-state' || mode === 'loses-snapshot') fs.writeFileSync(join(root, 'orca-data.json'), '{"state":"candidate"}\\n');
+    if (mode === 'loses-snapshot') { const snaps = join(root, '.orca-remote', 'orcad-state-snapshots');
+      for (const dir of fs.readdirSync(snaps)) fs.rmSync(join(snaps, dir, 'state.tar'), { force: true }); }
     const daemon = mode === 'healthy' || mode === 'exits-after-bound' ? 'live' : 'absent';
     send({ kind: 'bound', bound: { pid: process.pid, runtimeId: 'candidate', boundEndpoint: 'ws://127.0.0.1:1',
       health: { buildHash: '${BUILD_HASH}', buildVersion: '${CANDIDATE}', terminalDaemon: { state: daemon,
@@ -169,6 +171,8 @@ async function strandCutover(
   options: {
     committed?: boolean
     identity?: (real: OrcadCandidateProcess) => OrcadCandidateProcess
+    /** Written once the snapshot exists, as a starting server writes its own state. */
+    changesState?: boolean
   }
 ) {
   const stranded = spawn(process.execPath, ['-e', STRANDED_SERVER, profile.paths.lock], {
@@ -213,6 +217,9 @@ async function strandCutover(
         await writeOrcadActivationRecord(slotOpts, after)
       }
       await writeOrcadActivationTransaction(slotOpts, transaction)
+      if (options.changesState) {
+        await writeFile(join(profile.userDataPath, PROFILE_MEMBER), '{"state":"candidate"}\n')
+      }
       lock.retain()
     },
     () => {
@@ -288,10 +295,21 @@ describe.skipIf(process.platform === 'win32')('supervised server cutover', () =>
     expect(await profile.select()).toMatchObject({ kind: 'active', slot: { version: ACTIVE } })
   })
 
-  it('keeps fence, journal and snapshot when a rejected candidate changed profile state', async () => {
+  it('puts the snapshot back over what a rejected candidate wrote while it was starting', async () => {
     const profile = await createCutoverProfile()
     const before = await profile.record()
-    const result = await profile.cutover('changes-state')
+    expect(await profile.cutover('changes-state')).toMatchObject({ kind: 'rolled-back' })
+    expect(await readFile(join(profile.userDataPath, PROFILE_MEMBER), 'utf8')).toContain(
+      'before-update'
+    )
+    expect(await profile.record()).toEqual(before)
+    expect(existsSync(profile.paths.fence)).toBe(false)
+  })
+
+  it('keeps fence, journal and snapshot when the state a rejected candidate changed cannot be restored', async () => {
+    const profile = await createCutoverProfile()
+    const before = await profile.record()
+    const result = await profile.cutover('loses-snapshot')
     const journal = JSON.parse(await readFile(profile.paths.journal, 'utf8'))
     expect(result).toMatchObject({ kind: 'fenced' })
     const reason = result.kind === 'fenced' ? result.reason : ''
@@ -299,16 +317,6 @@ describe.skipIf(process.platform === 'win32')('supervised server cutover', () =>
     expect(reason).toContain(`snapshot ${journal.snapshot.dirName} are retained`)
     expect(await profile.record()).toEqual(before)
     expect(await profile.notice()).toMatchObject({ targetVersion: '1.4.301' })
-    expect(
-      existsSync(
-        join(
-          profile.userDataPath,
-          '.orca-remote',
-          'orcad-state-snapshots',
-          journal.snapshot.dirName
-        )
-      )
-    ).toBe(true)
     // The same refusal on every later start: nothing boots against the changed state.
     expect(await profile.select()).toMatchObject({ kind: 'blocked', retry: false })
     expect(await readFile(join(profile.userDataPath, PROFILE_MEMBER), 'utf8')).toContain(
@@ -391,8 +399,11 @@ describe.skipIf(process.platform === 'win32')(
     it('stops the journaled candidate and returns the profile to the incumbent', async () => {
       const profile = await createCutoverProfile()
       const before = await profile.record()
-      const stranded = await strandCutover(profile, {})
+      const stranded = await strandCutover(profile, { changesState: true })
       expect(await profile.select()).toMatchObject({ kind: 'active', slot: { version: ACTIVE } })
+      expect(await readFile(join(profile.userDataPath, PROFILE_MEMBER), 'utf8')).toContain(
+        'before-update'
+      )
       expect(alive(stranded.pid!)).toBe(false)
       expect(existsSync(profile.paths.lock)).toBe(false)
       expect(existsSync(profile.paths.fence)).toBe(false)

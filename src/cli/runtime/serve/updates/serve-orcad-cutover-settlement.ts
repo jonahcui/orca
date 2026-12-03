@@ -68,8 +68,8 @@ export async function commitActivatedOrcadSlot(options: {
 }
 
 /**
- * The candidate is proven exited. Unchanged state releases the fence for the incumbent; changed or
- * unverifiable state keeps fence, journal and snapshot, and nothing is started against it.
+ * The candidate is proven exited and never committed, so the snapshot is put back over anything it
+ * wrote. If that cannot be done, fence, journal and snapshot stay and nothing is started.
  */
 export async function settleUnactivatedOrcadCandidate(options: {
   slotOpts: OrcadSlotOptions
@@ -84,7 +84,8 @@ export async function settleUnactivatedOrcadCandidate(options: {
 }): Promise<{ restored: true } | { restored: false; reason: string }> {
   const { intent, transaction } = options
   const failure = await putTransactionIncumbentBack(
-    { ...options.slotOpts, skipIncumbentLaunch: true },
+    // An uncommitted candidate served no client, so what it wrote on startup is not user work to keep.
+    { ...options.slotOpts, skipIncumbentLaunch: true, acceptChangedState: true },
     options.lock,
     {
       transactionStartedAt: transaction.startedAt,
