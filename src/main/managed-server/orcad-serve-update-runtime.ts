@@ -5,6 +5,12 @@ export {
   withOrcadActivationLock
 } from './activation/orcad-activation-lock'
 export { withActivatedVersion } from './activation/orcad-activation-record'
+export { captureOrcadActivationSnapshot } from './activation/orcad-activation-snapshot-capture'
+export {
+  readOrcadCandidateProcess,
+  stopRecordedOrcadCandidate
+} from './activation/orcad-foreground-candidate-process'
+export { putTransactionIncumbentBack } from './activation/orcad-transaction-incumbent'
 export {
   readOrcadActivationRecord,
   readOrcadActivationRecordStrict,
@@ -14,6 +20,7 @@ export { recoverInterruptedOrcadActivation } from './activation/orcad-activation
 export { writeOrcadActivationTransaction } from './activation/orcad-activation-transaction-store'
 export {
   createOrcadActivationTransaction,
+  withOrcadActivationCandidateProcess,
   withOrcadActivationCandidateReady,
   withOrcadActivationIncumbentStopped,
   withOrcadActivationSnapshot

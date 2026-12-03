@@ -5,6 +5,7 @@ import type { ServeReadiness } from '../../server/serve-readiness'
 import { RELAY_REMOTE_DIR } from '../install/remote-install-root'
 import { ORCAD_STATE_SNAPSHOT_DIR } from './orcad-activation-record'
 import type { OrcadSnapshotVerdict } from './orcad-activation-transaction'
+import type { OrcadCandidateProcess } from './orcad-foreground-candidate-process'
 import {
   clearOrcadStateSnapshotMembersCommand,
   compareOrcadStateSnapshotCommand,
@@ -30,6 +31,8 @@ export type OrcadIncumbentRecoveryOptions = OrcadSlotOptions & {
   skipIncumbentLaunch?: boolean
   /** The base tarball a first standalone cutover replaced; resolved only when an undo needs it. */
   fallbackIncumbent?: () => Promise<OrcadSlotIdentity | null>
+  /** Stops the journaled foreground candidate, and only that process, before a transaction is reconciled. */
+  stopForegroundCandidate?: (candidate: OrcadCandidateProcess) => Promise<unknown>
 }
 
 type OrcadIncumbentRecovery =

@@ -97,6 +97,10 @@ async function reconcileOrcadTransaction(
   options: OrcadActivationRecoveryOptions,
   transaction: OrcadActivationTransaction
 ): Promise<OrcadActivationRecoveryResult> {
+  if (transaction.operation === 'activate' && transaction.candidateProcess) {
+    // Whatever the journal decides next, the child of the lost supervisor must not keep the profile.
+    await options.stopForegroundCandidate?.(transaction.candidateProcess)
+  }
   const plan = planOrcadTransactionRecovery(transaction, await readOrcadActivationRecord(options))
   if (plan.action === 'refuse') {
     return { outcome: 'refused', verdict: 'unverifiable', code: plan.code, reason: plan.reason }

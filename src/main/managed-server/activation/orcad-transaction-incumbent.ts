@@ -9,7 +9,10 @@ import {
   type OrcadSlotIdentity,
   type OrcadSlotOptions
 } from './orcad-recovery-slot'
-import { recoverOrcadIncumbent } from './orcad-incumbent-recovery'
+import {
+  recoverOrcadIncumbent,
+  type OrcadIncumbentRecoveryOptions
+} from './orcad-incumbent-recovery'
 import { errorMessage } from '../../../shared/errors/error-message'
 
 /** Return null on proven exit; otherwise retain the fence when a delivered stop may still change the host. */
@@ -52,7 +55,7 @@ export async function restartAfterSnapshotFailure(
 
 /** Restore changed state and incumbent only after both slots prove exit; refusal retains the fence. */
 export async function putTransactionIncumbentBack(
-  options: OrcadSlotOptions,
+  options: OrcadIncumbentRecoveryOptions,
   lock: OrcadActivationLockControl,
   input: {
     transactionStartedAt: string

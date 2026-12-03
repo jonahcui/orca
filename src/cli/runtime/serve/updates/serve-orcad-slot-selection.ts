@@ -19,15 +19,19 @@ import {
   computeRemoteInstallDir,
   createLocalOrcadHostTransport,
   getRemoteHostPlatform,
+  initOrcadHeldFenceTokenFile,
   isRemoteInstallComplete,
+  ORCAD_HELD_FENCE_TOKENS_FILE_NAME,
   ORCAD_INSTALL_MODEL,
   readOrcadActivationRecordStrict,
   readRemoteOrcadBuildHash,
   recoverInterruptedOrcadActivation,
-  rollBackUnchangedOrcadActivation
+  rollBackUnchangedOrcadActivation,
+  stopRecordedOrcadCandidate
 } from '../../../../main/managed-server/orcad-serve-update-runtime'
 import type { RemoteHostPlatform } from '../../../../main/ssh/remote-host/ssh-remote-platform'
 import { errorMessage } from '../../../../shared/errors/error-message'
+import { SERVE_CHILD_KILL_AFTER_MS } from './serve-orcad-candidate-launch'
 import { isFile, pinnedNodeRuntime } from './serve-orcad-pinned-runtime'
 
 export type ResolvedActiveOrcadSlot = Extract<ServeRuntimeSelection, { kind: 'orcad' }> & {
@@ -83,7 +87,9 @@ export async function readBaseTarballManifest(
   }
 }
 
-function slotOptions(options: BootOptions): OrcadSlotOptions {
+export function supervisedOrcadSlotOptions(
+  options: Pick<BootOptions, 'conn' | 'host' | 'userDataPath'>
+): OrcadSlotOptions {
   return {
     conn: options.conn,
     host: options.host,
@@ -93,6 +99,11 @@ function slotOptions(options: BootOptions): OrcadSlotOptions {
     bindHost: '127.0.0.1',
     port: 0
   }
+}
+
+/** Lets the next supervisor prove a killed one's fence is ownerless, instead of waiting out the stale window. */
+export function rememberSupervisorFenceTokens(userDataPath: string): void {
+  initOrcadHeldFenceTokenFile(join(userDataPath, ORCAD_HELD_FENCE_TOKENS_FILE_NAME))
 }
 
 /** Null names what is missing through `onMissing`; a slot is usable only with its pinned Node. */
@@ -137,8 +148,10 @@ async function recoverInterruptedActivation(
 ): Promise<SupervisedOrcadBootBlocked | null> {
   const baseDir = join(options.appRoot, 'orcad')
   const recovery = await recoverInterruptedOrcadActivation({
-    ...slotOptions(options),
+    ...supervisedOrcadSlotOptions(options),
     skipIncumbentLaunch: true,
+    stopForegroundCandidate: (candidate) =>
+      stopRecordedOrcadCandidate(candidate, SERVE_CHILD_KILL_AFTER_MS),
     fallbackIncumbent: async () => ({
       version: base.orcadVersion,
       remoteDir: baseDir,
@@ -171,7 +184,7 @@ async function rollBackUnusableSlot(
 ): Promise<SupervisedOrcadBoot> {
   const active = record.active ?? ''
   let predecessor: ResolvedActiveOrcadSlot | null = null
-  const result = await rollBackUnchangedOrcadActivation(slotOptions(options), {
+  const result = await rollBackUnchangedOrcadActivation(supervisedOrcadSlotOptions(options), {
     activeVersion: active,
     provePredecessor: async (current) => {
       if (current.previous) {
@@ -232,6 +245,7 @@ async function rollBackUnusableSlot(
 export async function selectSupervisedOrcadBoot(
   options: BootOptions
 ): Promise<SupervisedOrcadBoot> {
+  rememberSupervisorFenceTokens(options.userDataPath)
   const base = await readBaseTarballManifest(options.appRoot)
   if (base?.runtime !== 'node') {
     return { kind: 'base', reason: base ? 'standalone-bun' : 'not-node-tarball' }
