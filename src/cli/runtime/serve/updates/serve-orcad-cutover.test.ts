@@ -182,7 +182,7 @@ async function strandCutover(
     slotOpts,
     async (lock) => {
       const recordBefore = await readOrcadActivationRecordStrict(slotOpts)
-      const now = new Date()
+      const now = new Date('2026-12-01T00:00:00.000Z')
       let transaction = withOrcadActivationIncumbentStopped(
         createOrcadActivationTransaction({
           transactionId: '0b6f1c57-51b3-4b7e-8f0e-3f1c2d9a7e55',
@@ -324,7 +324,8 @@ describe.skipIf(process.platform === 'win32')('supervised server cutover', () =>
     )
     const pending = profile.cutover('exits-after-bound', { conn })
     await vi.waitFor(() => expect(profile.candidate()).toBeDefined())
-    profile.candidate()!.once('exit', () => setTimeout(exited.resolve, 100))
+    // The launcher's own exit listener was attached first, so it has seen the exit before the write resumes.
+    profile.candidate()!.once('exit', () => exited.resolve())
     expect(await pending).toMatchObject({ kind: 'activated', running: null })
     expect(await profile.record()).toMatchObject({ active: CANDIDATE, previous: ACTIVE })
     expect(existsSync(profile.paths.fence)).toBe(false)
