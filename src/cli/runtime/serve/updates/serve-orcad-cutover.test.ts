@@ -61,6 +61,7 @@ process.on('message', (m) => {
     if (mode === 'changes-state' || mode === 'loses-snapshot') fs.writeFileSync(join(root, 'orca-data.json'), '{"state":"candidate"}\\n');
     if (mode === 'loses-snapshot') { const snaps = join(root, '.orca-remote', 'orcad-state-snapshots');
       for (const dir of fs.readdirSync(snaps)) fs.rmSync(join(snaps, dir, 'state.tar'), { force: true }); }
+    if (mode === 'never-binds') return;
     const daemon = mode === 'healthy' || mode === 'exits-after-bound' ? 'live' : 'absent';
     send({ kind: 'bound', bound: { pid: process.pid, runtimeId: 'candidate', boundEndpoint: 'ws://127.0.0.1:1',
       health: { buildHash: '${BUILD_HASH}', buildVersion: '${CANDIDATE}', terminalDaemon: { state: daemon,
@@ -333,7 +334,12 @@ describe.skipIf(process.platform === 'win32')('supervised server cutover', () =>
     const pending = profile.cutover('exits-after-bound', { conn })
     await vi.waitFor(() => expect(profile.candidate()).toBeDefined())
     // The launcher's own exit listener was attached first, so it has seen the exit before the write resumes.
-    profile.candidate()!.once('exit', () => exited.resolve())
+    const child = profile.candidate()!
+    if (child.exitCode !== null || child.signalCode !== null) {
+      exited.resolve()
+    } else {
+      child.once('exit', () => exited.resolve())
+    }
     expect(await pending).toMatchObject({ kind: 'activated', running: null })
     expect(await profile.record()).toMatchObject({ active: CANDIDATE, previous: ACTIVE })
     expect(existsSync(profile.paths.fence)).toBe(false)
@@ -344,8 +350,8 @@ describe.skipIf(process.platform === 'win32')('supervised server cutover', () =>
     const profile = await createCutoverProfile()
     const before = await profile.record()
     const pending = profile.cutover('never-binds')
-    await vi.waitFor(() => expect(existsSync(profile.paths.lock)).toBe(false))
-    await vi.waitFor(() => expect(profile.candidate()).toBeDefined())
+    // Armed and holding the profile, but it never reports: only the stop can end this cutover.
+    await vi.waitFor(() => expect(existsSync(profile.paths.lock)).toBe(true))
     requestSupervisedServeStop()
     expect(await pending).toEqual({ kind: 'interrupted' })
     expect(await profile.record()).toEqual(before)
